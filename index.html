@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive Historical & Spatial Map</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    :root {
+      --navy: #1e293b;
+      --navy-dark: #0f172a;
+      --slate: #475569;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --bg: #f8fafc;
+      --card: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--navy-dark);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid #334155;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+
+    .brand h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .brand p {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .source-badge {
+      font-size: 12px;
+      color: #cbd5e1;
+      text-align: right;
+      margin-right: 6px;
+    }
+
+    .source-badge strong {
+      color: #fff;
+      display: block;
+    }
+
+    .btn {
+      background: #334155;
+      color: #fff;
+      border: 1px solid #475569;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn:hover { background: #475569; }
+
+    .btn-light {
+      background: #fff;
+      color: var(--navy);
+      border: 1px solid var(--border);
+    }
+
+    .btn-light:hover { background: #f1f5f9; }
+
+    /* Sub-nav Tabs */
+    .tab-bar {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .tabs { display: flex; gap: 4px; }
+
+    .tab-btn {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 11px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--slate);
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      color: var(--navy-dark);
+      border-bottom-color: var(--navy);
+      font-weight: 600;
+    }
+
+    .canvas-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--slate);
+    }
+
+    .canvas-controls label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      min-height: 0;
+    }
+
+    .main-stage {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+      background: #ffffff;
+    }
+
+    .view-panel {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .view-panel.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #map-container {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      z-index: 1;
+    }
+
+    /* Custom Leaflet Labels & Popups */
+    .city-label-tooltip {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+    }
+
+    .city-label-tooltip::before { display: none; }
+
+    .leaflet-popup-content-wrapper {
+      border-radius: 10px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+      border: 1px solid #e2e8f0;
+    }
+
+    .leaflet-popup-content {
+      margin: 13px 15px;
+      width: 280px !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    .popup-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--navy-dark);
+      margin-bottom: 3px;
+    }
+
+    .popup-coords {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .popup-entities {
+      font-size: 12px;
+      color: #1e293b;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 5px 8px;
+      margin-bottom: 8px;
+    }
+
+    .popup-notes {
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: #334155;
+      margin-bottom: 9px;
+    }
+
+    .popup-badge {
+      display: inline-block;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      color: var(--navy);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+
+    /* Era Slider Footer */
+    .era-bar {
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      padding: 12px 22px 14px;
+      flex-shrink: 0;
+    }
+
+    .era-bar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+    }
+
+    .era-bar-top strong { color: var(--navy-dark); }
+    .era-count { color: var(--muted); font-size: 12px; }
+
+    #era-slider {
+      width: 100%;
+      accent-color: var(--navy);
+      cursor: pointer;
+    }
+
+    .era-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+      gap: 4px;
+    }
+
+    /* Right Sidebar */
+    aside {
+      border-left: 1px solid var(--border);
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .sidebar-search {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #f8fafc;
+    }
+
+    .sidebar-search input {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .sidebar-search input:focus { border-color: var(--navy); }
+
+    .table-wrap {
+      flex: 1;
+      overflow-y: auto;
+      min-height: 0;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    table.data-table thead th {
+      position: sticky;
+      top: 0;
+      background: #f1f5f9;
+      color: var(--navy);
+      text-align: left;
+      padding: 8px 9px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      z-index: 2;
+    }
+
+    table.data-table tbody td {
+      padding: 7px 9px;
+      border-bottom: 1px solid #f1f5f9;
+      color: #334155;
+      vertical-align: top;
+      line-height: 1.35;
+    }
+
+    table.data-table tbody tr { cursor: pointer; }
+    table.data-table tbody tr:hover { background: #f8fafc; }
+    table.data-table tbody tr.highlighted { background: #e0f2fe; }
+
+    .filters-box {
+      border-top: 1px solid var(--border);
+      padding: 12px 14px;
+      background: #f8fafc;
+      flex-shrink: 0;
+      max-height: 245px;
+      overflow-y: auto;
+    }
+
+    .filters-box h3 {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--slate);
+      margin-bottom: 8px;
+    }
+
+    .era-legend-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 10px;
+      margin-bottom: 10px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .layer-toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+    }
+
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: #334155;
+      cursor: pointer;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 0;
+      border-top: 2px dashed;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    /* Secondary Tabs */
+    .scroll-pane {
+      flex: 1;
+      overflow: auto;
+      padding: 22px;
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 24px;
+      max-width: 1100px;
+    }
+
+    .card-box {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .card-box h3 {
+      font-size: 14.5px;
+      color: var(--navy-dark);
+      margin-bottom: 12px;
+    }
+
+    .flow-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin-top: 6px;
+    }
+
+    .flow-table th, .flow-table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .flow-table th {
+      background: #f8fafc;
+      color: var(--navy);
+      font-weight: 600;
+    }
+
+    .help-content {
+      max-width: 720px;
+      line-height: 1.6;
+      font-size: 14px;
+      color: #334155;
+    }
+
+    .help-content h2 { font-size: 18px; color: var(--navy-dark); margin-bottom: 10px; }
+    .help-content h3 { font-size: 14px; color: var(--navy); margin: 18px 0 6px; }
+    .help-content code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 12.5px; }
+    .help-content ul { padding-left: 20px; margin-top: 6px; }
+
+    /* Status Overlay */
+    #status-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.96);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      z-index: 1000;
+      gap: 12px;
+    }
+
+    #status-overlay.hidden { display: none; }
+
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 290px;
+      }
+      aside { border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">✴</div>
+      <div>
+        <h1>Interactive Historical & Spatial Map</h1>
+        <p>Clickable Geographic Map • Driven by map-data.xlsx • Leaflet.js & GitHub Pages</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="source-badge">
+        <strong id="source-label">DATA SOURCE: map-data.xlsx</strong>
+        <span>Edit in Excel / Google Sheets</span>
+      </div>
+      <input type="file" id="local-file-input" accept=".xlsx,.xls,.csv" style="display:none" />
+      <button class="btn" onclick="document.getElementById('local-file-input').click()">Load Local .xlsx</button>
+      <button class="btn" id="reset-map-btn">Reset Map View</button>
+    </div>
+  </header>
+
+  <nav class="tab-bar">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="map">Map View</button>
+      <button class="tab-btn" data-tab="routes">Routes & Flow</button>
+      <button class="tab-btn" data-tab="comparison">Era Comparison</button>
+      <button class="tab-btn" data-tab="help">Help & Docs</button>
+    </div>
+    <div class="canvas-controls">
+      <label><input type="checkbox" id="toggle-city-labels" checked /> Show city labels</label>
+      <label><input type="checkbox" id="toggle-arrows" checked /> Directional arrows</label>
+    </div>
+  </nav>
+
+  <div class="workspace">
+    <div class="main-stage">
+      <div id="status-overlay">
+        <div id="status-text" style="font-size: 15px; color: #334155;">Loading map-data.xlsx...</div>
+        <button class="btn btn-light" id="fallback-upload-btn" style="display:none" onclick="document.getElementById('local-file-input').click()">
+          Open local map-data.xlsx from computer
+        </button>
+      </div>
+
+      <!-- 1. Map View -->
+      <section class="view-panel active" id="view-map">
+        <div id="map-container"></div>
+        <div class="era-bar">
+          <div class="era-bar-top">
+            <div><strong>Filter by Era:</strong> <span id="era-range-label">400 BCE — 1750 CE</span></div>
+            <div class="era-count" id="visible-stats">0 hubs • 0 routes</div>
+          </div>
+          <input type="range" id="era-slider" min="-400" max="1750" step="10" value="1750" />
+          <div class="era-ticks" id="era-ticks"></div>
+        </div>
+      </section>
+
+      <!-- 2. Routes & Flow View -->
+      <section class="view-panel" id="view-routes">
+        <div class="scroll-pane" id="routes-container"></div>
+      </section>
+
+      <!-- 3. Era Comparison View -->
+      <section class="view-panel" id="view-comparison">
+        <div class="scroll-pane" id="comparison-container"></div>
+      </section>
+
+      <!-- 4. Help & Docs View -->
+      <section class="view-panel" id="view-help">
+        <div class="scroll-pane">
+          <div class="help-content">
+            <h2>How to Maintain This Historical Map</h2>
+            <p>This map reads directly from <code>map-data.xlsx</code> in your GitHub repository using SheetJS and plots locations and curved routes with Leaflet.js.</p>
+            <h3>1. Adding or Editing Cities (<code>Locations</code> Tab)</h3>
+            <ul>
+              <li><strong>Location:</strong> Short city name (must match <code>From_Location</code> and <code>To_Location</code> on the <code>Routes</code> tab).</li>
+              <li><strong>Latitude / Longitude:</strong> Decimal coordinates (negative values for South/West, e.g., Toledo is <code>39.8628, -4.0273</code>).</li>
+              <li><strong>Era & Year:</strong> Controls marker color and when the city appears on the era slider (negative integers for BCE).</li>
+              <li><strong>Key_Entities & Notes:</strong> Displayed inside the clickable Leaflet popup card.</li>
+            </ul>
+            <h3>2. Adding Spatial Connections (<code>Routes</code> Tab)</h3>
+            <ul>
+              <li>Link any two cities using <code>From_Location</code> and <code>To_Location</code>, add the <code>Thinker_Link</code>, <code>Relationship</code>, <code>Category</code>, and <code>Year</code>.</li>
+              <li>Curved dashed arcs and directional arrows draw automatically and fan out when multiple links share the same corridor.</li>
+            </ul>
+            <h3>3. Updating Live on GitHub Pages</h3>
+            <p>Replace <code>map-data.xlsx</code> in your GitHub repository and commit. Refresh after ~60 seconds with <strong>Ctrl + Shift + R</strong>.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Sidebar -->
+    <aside>
+      <div class="sidebar-search">
+        <input type="text" id="table-search" placeholder="Search locations, thinkers, eras, notes..." />
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Location</th>
+              <th>Coords</th>
+              <th>Era</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody id="locations-tbody"></tbody>
+        </table>
+      </div>
+      <div class="filters-box">
+        <h3>Legend & Layer Filters</h3>
+        <div class="era-legend-grid" id="era-filters"></div>
+        <div class="layer-toggles" id="route-category-filters"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const EXCEL_FILE = "map-data.xlsx";
+
+    const ERA_COLORS = {
+      "Antiquity": "#d99b26",
+      "Hindu Mathematics": "#d96b27",
+      "Abbasid Translation": "#0d9488",
+      "12th c. Latin Revival": "#2563eb",
+      "Renaissance": "#6366f1",
+      "Scientific Revolution": "#334155",
+      "Enlightenment": "#be185d",
+      "19th c. Modernity": "#7c3aed",
+      "Early-Mid 20th c.": "#0f766e",
+      "Postmodern & STS Turn": "#b45309",
+      "Contemporary Era": "#0284c7"
+    };
+
+    const ROUTE_COLORS = {
+      "Intellectual Lineage": "#475569",
+      "Translation": "#0284c7",
+      "Transmission": "#0d9488",
+      "Critique": "#dc2626"
+    };
+
+    let allLocations = [];
+    let locationMap = new Map();
+    let allRoutes = [];
+    let activeEras = new Set(Object.keys(ERA_COLORS));
+    let activeRouteCats = new Set(Object.keys(ROUTE_COLORS));
+    let maxYearFilter = 1750;
+    let searchQuery = "";
+    let selectedLocation = null;
+    let showCityLabels = true;
+    let showArrows = true;
+
+    // Initialize Leaflet Map
+    const map = L.map("map-container", {
+      center: [41.5, 22.0],
+      zoom: 4,
+      minZoom: 2,
+      maxZoom: 12,
+      zoomControl: true
+    });
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution: '© OpenStreetMap contributors © CARTO',
+      subdomains: "abcd",
+      maxZoom: 19
+    }).addTo(map);
+
+    const routeLayerGroup = L.layerGroup().addTo(map);
+    const markerLayerGroup = L.layerGroup().addTo(map);
+    const markerLookup = new Map();
+
+    function clean(val) {
+      return val === undefined || val === null ? "" : String(val).trim();
+    }
+
+    function normalizeRow(raw) {
+      const out = {};
+      for (const k of Object.keys(raw)) {
+        out[k.trim().toLowerCase().replace(/\s+/g, "_")] = raw[k];
+      }
+      return out;
+    }
+
+    function formatYear(y) {
+      return y < 0 ? `${Math.abs(y)} BCE` : `${y} CE`;
+    }
+
+    function formatCoords(lat, lng) {
+      const ns = lat >= 0 ? "N" : "S";
+      const ew = lng >= 0 ? "E" : "W";
+      return `${Math.abs(lat).toFixed(2)}° ${ns}, ${Math.abs(lng).toFixed(2)}° ${ew}`;
+    }
+
+    function buildCurvedLatLngs(lat1, lng1, lat2, lng2, curveOffset) {
+      const midLat = (lat1 + lat2) / 2;
+      const midLng = (lng1 + lng2) / 2;
+      const dx = lng2 - lng1;
+      const dy = lat2 - lat1;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const bend = Math.min(8, dist * 0.18) * curveOffset;
+      const ctrlLat = midLat + (dx / dist) * bend;
+      const ctrlLng = midLng - (dy / dist) * bend;
+
+      const pts = [];
+      const steps = 26;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const inv = 1 - t;
+        const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2;
+        const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2;
+        pts.push([lat, lng]);
+      }
+      return pts;
+    }
+
+    function buildFilterControls(presentEras) {
+      const eraWrap = document.getElementById("era-filters");
+      eraWrap.innerHTML = "";
+      presentEras.forEach(era => {
+        const color = ERA_COLORS[era] || "#475569";
+        const label = document.createElement("label");
+        label.className = "filter-item";
+        label.innerHTML = `<input type="checkbox" checked data-era="${era}" />
+          <span class="dot" style="background:${color}"></span><span>${era}</span>`;
+        label.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) activeEras.add(era);
+          else activeEras.delete(era);
+          renderAll();
+        });
+        eraWrap.appendChild(label);
+      });
+
+      const catWrap = document.getElementById("route-category-filters");
+      catWrap.innerHTML = "";
+      Object.entries(ROUTE_COLORS).forEach(([cat, color]) => {
+        const label = document.createElement("label");
+        label.className = "filter-item";
+        label.innerHTML = `<input type="checkbox" checked data-cat="${cat}" />
+          <span class="swatch" style="border-color:${color}"></span><span>${cat}</span>`;
+        label.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) activeRouteCats.add(cat);
+          else activeRouteCats.delete(cat);
+          renderAll();
+        });
+        catWrap.appendChild(label);
+      });
+    }
+
+    function parseWorkbook(workbook, sourceName) {
+      document.getElementById("source-label").textContent = `DATA SOURCE: ${sourceName}`;
+
+      const locSheet = workbook.SheetNames.find(n => n.toLowerCase() === "locations") || workbook.SheetNames[0];
+      const routeSheet = workbook.SheetNames.find(n => n.toLowerCase() === "routes");
+
+      const rawLocs = XLSX.utils.sheet_to_json(workbook.Sheets[locSheet], { defval: "" });
+      allLocations = [];
+      locationMap = new Map();
+
+      rawLocs.forEach((r) => {
+        const row = normalizeRow(r);
+        const name = clean(row.location || row.city || row.name);
+        const lat = parseFloat(row.latitude ?? row.lat);
+        const lng = parseFloat(row.longitude ?? row.lon ?? row.lng);
+        if (!name || Number.isNaN(lat) || Number.isNaN(lng)) return;
+
+        const yearNum = parseInt(row.year, 10);
+        const locObj = {
+          location: name,
+          hubTitle: clean(row.hub_title || row.title) || name,
+          lat,
+          lng,
+          era: clean(row.era) || "Historical",
+          year: Number.isNaN(yearNum) ? 0 : yearNum,
+          displayDate: clean(row.display_date || row.dates) || (Number.isNaN(yearNum) ? "" : formatYear(yearNum)),
+          keyEntities: clean(row.key_entities || row.thinkers),
+          notes: clean(row.notes || row.description)
+        };
+        allLocations.push(locObj);
+        locationMap.set(name, locObj);
+      });
+
+      allRoutes = [];
+      if (routeSheet) {
+        const rawRoutes = XLSX.utils.sheet_to_json(workbook.Sheets[routeSheet], { defval: "" });
+        rawRoutes.forEach((r, idx) => {
+          const row = normalizeRow(r);
+          const from = clean(row.from_location || row.from);
+          const to = clean(row.to_location || row.to);
+          if (!from || !to || !locationMap.has(from) || !locationMap.has(to)) return;
+
+          const yearNum = parseInt(row.year, 10);
+          const cat = clean(row.category) || "Intellectual Lineage";
+          allRoutes.push({
+            idx,
+            from,
+            to,
+            thinkerLink: clean(row.thinker_link || row.thinkers),
+            relationship: clean(row.relationship || row.label) || "Connected",
+            category: ROUTE_COLORS[cat] ? cat : "Intellectual Lineage",
+            year: Number.isNaN(yearNum) ? 0 : yearNum,
+            displayDate: clean(row.display_date) || (Number.isNaN(yearNum) ? "" : formatYear(yearNum)),
+            notes: clean(row.notes)
+          });
+        });
+      }
+
+      if (allLocations.length === 0) {
+        throw new Error("No valid rows with Location, Latitude, and Longitude found.");
+      }
+
+      const presentEras = Array.from(new Set(allLocations.map(l => l.era)));
+      activeEras = new Set(presentEras);
+      buildFilterControls(presentEras);
+
+      const allYears = [...allLocations.map(l => l.year), ...allRoutes.map(r => r.year)];
+      const minY = Math.floor(Math.min(...allYears) / 50) * 50;
+      const maxY = Math.ceil(Math.max(...allYears) / 50) * 50;
+      const slider = document.getElementById("era-slider");
+      slider.min = minY;
+      slider.max = maxY;
+      slider.value = maxY;
+      maxYearFilter = maxY;
+
+      const tickDefs = [
+        { label: "Antiquity", min: -9999 },
+        { label: "Hindu Math", min: 1 },
+        { label: "Abbasid", min: 750 },
+        { label: "12th c. Latin", min: 1051 },
+        { label: "Renaissance", min: 1351 },
+        { label: "Sci. Rev.", min: 1501 },
+        { label: "Enlightenment", min: 1689 },
+        { label: "19th c.", min: 1801 },
+        { label: "20th c.", min: 1901 },
+        { label: "Postmodern / STS", min: 1961 },
+        { label: "Contemporary", min: 2000 }
+      ];
+      document.getElementById("era-ticks").innerHTML = tickDefs
+        .filter(t => t.min <= maxY)
+        .map(t => `<span>${t.label}</span>`)
+        .join("");
+
+      document.getElementById("status-overlay").classList.add("hidden");
+      renderAll();
+      fitMapToVisible();
+    }
+
+    function getFilteredData() {
+      const q = searchQuery.toLowerCase();
+      const visibleLocSet = new Set();
+
+      const locations = allLocations.filter(l => {
+        if (l.year > maxYearFilter) return false;
+        if (!activeEras.has(l.era)) return false;
+        if (q) {
+          const hay = `${l.location} ${l.hubTitle} ${l.era} ${l.keyEntities} ${l.notes}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        visibleLocSet.add(l.location);
+        return true;
+      });
+
+      const routes = allRoutes.filter(r => {
+        if (r.year > maxYearFilter) return false;
+        if (!activeRouteCats.has(r.category)) return false;
+        if (!visibleLocSet.has(r.from) || !visibleLocSet.has(r.to)) return false;
+        return true;
+      });
+
+      const stats = new Map();
+      locations.forEach(l => stats.set(l.location, { incoming: 0, outgoing: 0 }));
+      routes.forEach(r => {
+        if (stats.has(r.from)) stats.get(r.from).outgoing += 1;
+        if (stats.has(r.to)) stats.get(r.to).incoming += 1;
+      });
+
+      return { locations, routes, stats };
+    }
+
+    function renderMap(locations, routes, stats) {
+      routeLayerGroup.clearLayers();
+      markerLayerGroup.clearLayers();
+      markerLookup.clear();
+
+      // Count parallel routes per undirected corridor to fan arcs gently
+      const pairTotals = new Map();
+      const pairSeen = new Map();
+      routes.forEach(r => {
+        const key = [r.from, r.to].sort().join("|||");
+        pairTotals.set(key, (pairTotals.get(key) || 0) + 1);
+      });
+
+      routes.forEach(r => {
+        const fromLoc = locationMap.get(r.from);
+        const toLoc = locationMap.get(r.to);
+        if (!fromLoc || !toLoc) return;
+
+        const key = [r.from, r.to].sort().join("|||");
+        const total = pairTotals.get(key) || 1;
+        const idx = pairSeen.get(key) || 0;
+        pairSeen.set(key, idx + 1);
+
+        const spread = total === 1 ? 1 : 0.7 + (idx - (total - 1) / 2) * 0.55;
+        const pts = buildCurvedLatLngs(fromLoc.lat, fromLoc.lng, toLoc.lat, toLoc.lng, spread);
+        const color = ROUTE_COLORS[r.category] || "#475569";
+
+        const line = L.polyline(pts, {
+          color,
+          weight: 2.1,
+          opacity: 0.72,
+          dashArray: r.category === "Critique" ? "3 5" : "6 5"
+        });
+
+        line.bindTooltip(
+          `<strong>${r.from} → ${r.to}</strong><br/>${r.thinkerLink} <em>(${r.relationship}, ${r.displayDate})</em>`,
+          { sticky: true, opacity: 0.95 }
+        );
+        line.addTo(routeLayerGroup);
+
+        if (showArrows && pts.length >= 20) {
+          const p1 = pts[17];
+          const p2 = pts[19];
+          const angle = Math.atan2(-(p2[0] - p1[0]), p2[1] - p1[1]) * (180 / Math.PI);
+          const arrowIcon = L.divIcon({
+            className: "",
+            iconSize: [12, 12],
+            iconAnchor: [6, 6],
+            html: `<svg width="12" height="12" viewBox="0 0 12 12" style="transform:rotate(${angle}deg);overflow:visible">
+              <path d="M2,2 L10,6 L2,10 L4.2,6 Z" fill="${color}" />
+            </svg>`
+          });
+          L.marker(p2, { icon: arrowIcon, interactive: false }).addTo(routeLayerGroup);
+        }
+      });
+
+      locations.forEach(loc => {
+        const st = stats.get(loc.location) || { incoming: 0, outgoing: 0 };
+        const degree = st.incoming + st.outgoing;
+        const color = ERA_COLORS[loc.era] || "#334155";
+        const radius = Math.min(13, 6.5 + degree * 0.75);
+
+        const marker = L.circleMarker([loc.lat, loc.lng], {
+          radius,
+          fillColor: color,
+          color: "#ffffff",
+          weight: 2.4,
+          opacity: 1,
+          fillOpacity: 0.94
+        });
+
+        const popupHtml = `
+          <div class="popup-title">${loc.hubTitle}</div>
+          <div class="popup-coords">${formatCoords(loc.lat, loc.lng)} • ${loc.era} (${loc.displayDate})</div>
+          ${loc.keyEntities ? `<div class="popup-entities"><strong>Key Figures / Texts:</strong> ${loc.keyEntities}</div>` : ""}
+          <div class="popup-notes">${loc.notes}</div>
+          <div class="popup-badge">${st.incoming} incoming / ${st.outgoing} outgoing routes • Hub degree: ${degree}</div>
+        `;
+        marker.bindPopup(popupHtml, { maxWidth: 310 });
+
+        if (showCityLabels) {
+          marker.bindTooltip(loc.location, {
+            permanent: true,
+            direction: "bottom",
+            offset: [0, radius + 2],
+            className: "city-label-tooltip"
+          });
+        }
+
+        marker.on("click", () => {
+          selectedLocation = loc.location;
+          renderSidebarTable(locations);
+        });
+
+        marker.addTo(markerLayerGroup);
+        markerLookup.set(loc.location, marker);
+      });
+    }
+
+    function renderSidebarTable(locations) {
+      const tbody = document.getElementById("locations-tbody");
+      tbody.innerHTML = "";
+      locations.forEach(loc => {
+        const tr = document.createElement("tr");
+        if (selectedLocation === loc.location) tr.classList.add("highlighted");
+        const color = ERA_COLORS[loc.era] || "#475569";
+        tr.innerHTML = `
+          <td><strong>${loc.location}</strong></td>
+          <td style="white-space:nowrap;color:#64748b;font-size:11px">${loc.lat.toFixed(2)}, ${loc.lng.toFixed(2)}</td>
+          <td><span class="dot" style="background:${color};margin-right:4px"></span>${loc.era}</td>
+          <td style="color:#475569">${loc.keyEntities || loc.notes}</td>
+        `;
+        tr.addEventListener("click", () => {
+          selectedLocation = loc.location;
+          renderSidebarTable(locations);
+          // Switch to map tab if not active
+          document.querySelector('.tab-btn[data-tab="map"]').click();
+          const m = markerLookup.get(loc.location);
+          map.flyTo([loc.lat, loc.lng], Math.max(map.getZoom(), 5), { duration: 0.65 });
+          if (m) setTimeout(() => m.openPopup(), 450);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderRoutesTab(locations, routes, stats) {
+      const container = document.getElementById("routes-container");
+      const rankedHubs = locations
+        .map(l => {
+          const st = stats.get(l.location) || { incoming: 0, outgoing: 0 };
+          return { ...l, incoming: st.incoming, outgoing: st.outgoing, degree: st.incoming + st.outgoing };
+        })
+        .sort((a, b) => b.degree - a.degree);
+
+      let html = `<div style="max-width:1050px;display:flex;flex-direction:column;gap:22px">`;
+      html += `<div class="card-box">
+        <h3>Geographic Hub Centrality (Brokerage & Flow)</h3>
+        <table class="flow-table">
+          <thead><tr><th>City Hub</th><th>Era</th><th>Incoming</th><th>Outgoing</th><th>Total Degree</th><th>Key Figures</th></tr></thead>
+          <tbody>`;
+      rankedHubs.forEach(h => {
+        html += `<tr>
+          <td><strong>${h.location}</strong></td>
+          <td>${h.era}</td>
+          <td>${h.incoming}</td>
+          <td>${h.outgoing}</td>
+          <td><strong>${h.degree}</strong></td>
+          <td style="color:#475569">${h.keyEntities}</td>
+        </tr>`;
+      });
+      html += `</tbody></table></div>`;
+
+      html += `<div class="card-box">
+        <h3>Filtered Spatial Routes (${routes.length})</h3>
+        <table class="flow-table">
+          <thead><tr><th>From</th><th>To</th><th>Thinker / Text Link</th><th>Relationship</th><th>Category</th><th>Date</th></tr></thead>
+          <tbody>`;
+      routes.forEach(r => {
+        const col = ROUTE_COLORS[r.category] || "#475569";
+        html += `<tr>
+          <td><strong>${r.from}</strong></td>
+          <td><strong>${r.to}</strong></td>
+          <td>${r.thinkerLink}</td>
+          <td>${r.relationship}</td>
+          <td><span style="color:${col};font-weight:600">${r.category}</span></td>
+          <td style="white-space:nowrap;color:#64748b">${r.displayDate}</td>
+        </tr>`;
+      });
+      html += `</tbody></table></div></div>`;
+      container.innerHTML = html;
+    }
+
+    function renderComparisonTab(locations, routes) {
+      const container = document.getElementById("comparison-container");
+      const bins = [
+        { label: "Antiquity (< 0 CE)", min: -9999, max: 0 },
+        { label: "Hindu Math (1–749)", min: 1, max: 749 },
+        { label: "Abbasid Era (750–1050)", min: 750, max: 1050 },
+        { label: "12th–13th c. Revival (1051–1350)", min: 1051, max: 1350 },
+        { label: "Renaissance (1351–1500)", min: 1351, max: 1500 },
+        { label: "Scientific Revolution (1501–1688)", min: 1501, max: 1688 },
+        { label: "Enlightenment (1689–1800)", min: 1689, max: 1800 },
+        { label: "19th c. Modernity (1801–1900)", min: 1801, max: 1900 },
+        { label: "Early–Mid 20th c. (1901–1960)", min: 1901, max: 1960 },
+        { label: "Postmodern & STS Turn (1961–1999)", min: 1961, max: 1999 },
+        { label: "Contemporary Era (2000+)", min: 2000, max: 9999 }
+      ];
+
+      const routeCounts = bins
+        .map(b => ({ ...b, count: routes.filter(r => r.year >= b.min && r.year <= b.max).length }))
+        .filter(c => c.count > 0);
+      const maxR = Math.max(1, ...routeCounts.map(c => c.count));
+
+      const eraHubMap = new Map();
+      locations.forEach(l => eraHubMap.set(l.era, (eraHubMap.get(l.era) || 0) + 1));
+      const eraHubs = Array.from(eraHubMap.entries()).map(([label, count]) => ({ label, count }));
+      const maxH = Math.max(1, ...eraHubs.map(c => c.count));
+
+      const makeBars = (items, maxVal, unit, colorFn) => items.map(c => {
+        const pct = Math.round((c.count / maxVal) * 100);
+        return `
+          <div style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
+              <strong>${c.label}</strong>
+              <span style="color:#64748b">${c.count} ${unit}${c.count === 1 ? "" : "s"}</span>
+            </div>
+            <div style="background:#e2e8f0;height:13px;border-radius:7px;overflow:hidden">
+              <div style="width:${pct}%;height:100%;background:${colorFn(c.label)};border-radius:7px"></div>
+            </div>
+          </div>`;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="panel-grid">
+          <div class="card-box">
+            <h3>Spatial Routes by Chronological Period</h3>
+            ${makeBars(routeCounts, maxR, "route", () => "#1e293b")}
+          </div>
+          <div class="card-box">
+            <h3>Active Geographic Hubs by Era</h3>
+            ${makeBars(eraHubs, maxH, "hub", (lbl) => ERA_COLORS[lbl] || "#334155")}
+          </div>
+        </div>
+      `;
+    }
+
+    function fitMapToVisible() {
+      const { locations } = getFilteredData();
+      if (locations.length === 0) return;
+      const bounds = L.latLngBounds(locations.map(l => [l.lat, l.lng]));
+      map.fitBounds(bounds, { padding: [45, 45], maxZoom: 6 });
+    }
+
+    function renderAll() {
+      const { locations, routes, stats } = getFilteredData();
+      const sliderMin = parseInt(document.getElementById("era-slider").min, 10);
+      document.getElementById("era-range-label").textContent = `${formatYear(sliderMin)} — ${formatYear(maxYearFilter)}`;
+      document.getElementById("visible-stats").textContent = `${locations.length} hubs • ${routes.length} routes`;
+
+      renderMap(locations, routes, stats);
+      renderSidebarTable(locations);
+      renderRoutesTab(locations, routes, stats);
+      renderComparisonTab(locations, routes);
+    }
+
+    // Event Listeners
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`view-${btn.dataset.tab}`).classList.add("active");
+        if (btn.dataset.tab === "map") {
+          setTimeout(() => map.invalidateSize(), 60);
+        }
+      });
+    });
+
+    document.getElementById("era-slider").addEventListener("input", (e) => {
+      maxYearFilter = parseInt(e.target.value, 10);
+      renderAll();
+    });
+
+    document.getElementById("table-search").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      renderAll();
+    });
+
+    document.getElementById("toggle-city-labels").addEventListener("change", (e) => {
+      showCityLabels = e.target.checked;
+      renderAll();
+    });
+
+    document.getElementById("toggle-arrows").addEventListener("change", (e) => {
+      showArrows = e.target.checked;
+      renderAll();
+    });
+
+    document.getElementById("reset-map-btn").addEventListener("click", fitMapToVisible);
+
+    document.getElementById("local-file-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+          parseWorkbook(wb, file.name);
+        } catch (err) {
+          alert("Could not parse file: " + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    async function init() {
+      try {
+        const res = await fetch(encodeURI(EXCEL_FILE), { cache: "no-cache" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array" });
+        parseWorkbook(wb, EXCEL_FILE);
+      } catch (err) {
+        document.getElementById("status-text").innerHTML =
+          `Could not auto-load <code>${EXCEL_FILE}</code>.<br/>If previewing locally on your computer, click below to select the file—on GitHub Pages it loads automatically.`;
+        document.getElementById("fallback-upload-btn").style.display = "inline-block";
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
